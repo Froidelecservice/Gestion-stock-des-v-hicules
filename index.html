@@ -271,62 +271,76 @@
             </table>
         </div>
         <!-- Catalogue Général -->
+        <!-- Catalogue Général -->
         <div id="catalogue" class="section">
             <h2>Catalogue Général des Articles (Référence)</h2>
-            <p class="info-note">Importez ici votre fichier CSV global contenant tous les articles de référence de l'entreprise.</p>
             
-            <input type="file" id="fichierCatalogueCSV" accept=".csv">
-            <button id="btnImportCatalogue" class="btn" style="background:#17a2b8;" onclick="importerCatalogueCSV()">Importer le Catalogue Général</button>
+            <div style="display: none;">
+                <p class="info-note">Importez ici votre fichier CSV global contenant tous les articles de référence de l'entreprise.</p>
+                
+                <input type="file" id="fichierCatalogueCSV" accept=".csv">
+                <button id="btnImportCatalogue" class="btn" style="background:#17a2b8;" onclick="importerCatalogueCSV()">Importer le Catalogue Général</button>
 
-            <hr style="margin: 25px 0; border: 0; border-top: 1px solid #ddd;">
+                <hr style="margin: 25px 0; border: 0; border-top: 1px solid #ddd;">
+            </div>
+
             <h3>Ajouter ou modifier un article à l'unité</h3>
-            <p class="info-note">Si la référence existe déjà, ses informations seront mises à jour automatiquement.</p>
+            <p class="info-note">Saisissez une référence existante (fabricant ou Codial) pour charger et modifier sa fiche, ou créez un nouvel article.</p>
             
             <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
                 <div>
                     <label for="catRef">Référence fabricant *</label>
-                    <input id="catRef" placeholder="Ex: REF-4502">
+                    <input id="catRef" oninput="autoRemplirCatalogue()" placeholder="Ex: REF-4502">
                 </div>
                 <div>
                     <label for="catRefCodial">Référence Codial</label>
-                    <input id="catRefCodial" placeholder="Ex: COD-1234">
+                    <input id="catRefCodial" oninput="autoRemplirCatalogue()" placeholder="Ex: COD-1234">
                 </div>
                 <div style="grid-column: span 2;">
                     <label for="catIntitule">Dénomination / Intitulé *</label>
                     <input id="catIntitule" placeholder="Ex: Compresseur Danfoss 12V">
                 </div>
                 <div>
+                    <label for="catMachine">Machine</label>
+                    <input id="catMachine" placeholder="Ex: Centrale / Climatiseur...">
+                </div>
+                <div>
                     <label for="catMarque">Marque</label>
                     <input id="catMarque" placeholder="Ex: DANFOSS">
                 </div>
-                <div>
+                <div style="grid-column: span 2;">
                     <label for="catFournisseur">Fournisseur</label>
                     <input id="catFournisseur" placeholder="Ex: GFF / Cofriset">
                 </div>
             </div>
-            <button class="btn" onclick="ajouterArticleCatalogue()">Enregistrer l'article dans le catalogue</button>
+            <div style="display: flex; gap: 10px; align-items: center;">
+                <button class="btn" onclick="ajouterArticleCatalogue()">Enregistrer l'article dans le catalogue</button>
+                <button type="button" onclick="viderFormulaireCatalogue()" style="background:#6c757d; color:white; border:none; padding:12px 16px; border-radius:5px; cursor:pointer; font-size:14px;">🔄 Vider les champs</button>
+            </div>
  
             <h4 style="margin-top: 25px; margin-bottom: 10px; color: #003366;">Rechercher dans le catalogue</h4>
-            <input id="rechercheCatalogue" onkeyup="filtrerCatalogue()" placeholder="Filtrer par référence, dénomination ou marque...">
+            <input id="rechercheCatalogue" onkeyup="filtrerCatalogue()" placeholder="Filtrer par référence, dénomination, machine ou marque...">
             <table>
                 <thead>
                     <tr>
                         <th>Référence</th>
                         <th>Réf. Codial</th>
                         <th>Dénomination</th>
+                        <th>Machine</th>
                         <th>Marque</th>
                         <th>Fournisseur</th>
-                    </tr>
+			<th style="text-align:center;">Actions</th> 
+                   </tr>
                 </thead>
                 <tbody id="listeCatalogue">
                 </tbody>
             </table>
-        </div>
+</div>
 
-        <!-- Recherche Stock -->
+                <!-- Recherche Stock -->
         <div id="recherche" class="section">
             <h2>Consultation et recherche de stock</h2>
-            <input id="texteRecherche" onkeyup="rechercherArticle()" placeholder="Filtrer par référence, intitulé ou immatriculation...">
+            <input id="texteRecherche" onkeyup="rechercherArticle()" placeholder="Filtrer par référence, intitulé, immatriculation ou technicien...">
             <table>
                 <thead>
                     <tr>
@@ -334,6 +348,7 @@
                         <th>Intitulé</th>
                         <th>Quantité</th>
                         <th>Véhicule</th>
+                        <th>Technicien</th>
                         <th>Actions</th>
                     </tr>
                 </thead>
@@ -760,20 +775,36 @@
         }
     };
 
+    let cachePrenomsMap = {};
+
     window.chargerStocks = async function() {
         const tbody = document.getElementById("resultats");
-        tbody.innerHTML = "<tr><td colspan='5'>Chargement du stock...</td></tr>";
+        tbody.innerHTML = "<tr><td colspan='6'>Chargement du stock...</td></tr>";
 
         try {
-            const snapshot = await getDocs(collection(db, "stocks"));
+            // Chargement simultané des stocks et des véhicules pour avoir les prénoms à jour
+            const [snapStocks, snapVehicules] = await Promise.all([
+                getDocs(collection(db, "stocks")),
+                getDocs(collection(db, "vehicules"))
+            ]);
+
+            cachePrenomsMap = {};
+            snapVehicules.forEach(docV => {
+                const v = docV.data();
+                if (v.immat) {
+                    // Stocke le prénom (et le nom en secours si le prénom est vide)
+                    cachePrenomsMap[v.immat] = v.prenom || v.nom || "";
+                }
+            });
+
             cacheStocks = [];
-            snapshot.forEach(docSnap => {
+            snapStocks.forEach(docSnap => {
                 cacheStocks.push({ id: docSnap.id, ...docSnap.data() });
             });
             rechercherArticle();
         } catch (error) {
             console.error("Erreur chargement stock :", error);
-            tbody.innerHTML = "<tr><td colspan='5' style='color:red;'>Erreur lors du chargement du stock.</td></tr>";
+            tbody.innerHTML = "<tr><td colspan='6' style='color:red;'>Erreur lors du chargement du stock.</td></tr>";
         }
     };
 
@@ -784,22 +815,30 @@
 
         const filtres = cacheStocks.filter(article => {
             const ref = (article.reference || "").toLowerCase();
-            const intitule = (article.intitule || "").toLowerCase();
+            const intitule = (article.intitule || article.denomination || "").toLowerCase();
             const immat = (article.immat || "").toLowerCase();
-            return ref.includes(recherche) || intitule.includes(recherche) || immat.includes(recherche);
+            const prenomTech = (cachePrenomsMap[article.immat] || "").toLowerCase();
+            const nomComplet = (cacheVehiculesMap[article.immat] || "").toLowerCase();
+
+            return ref.includes(recherche) || 
+                   intitule.includes(recherche) || 
+                   immat.includes(recherche) || 
+                   prenomTech.includes(recherche) ||
+                   nomComplet.includes(recherche);
         });
 
         if (filtres.length === 0) {
-            tbody.innerHTML = "<tr><td colspan='5'>Aucun article trouvé.</td></tr>";
+            tbody.innerHTML = "<tr><td colspan='6'>Aucun article trouvé.</td></tr>";
             return;
         }
 
         filtres.forEach(article => {
             const tr = document.createElement("tr");
             tr.appendChild(creerCellule(article.reference));
-            tr.appendChild(creerCellule(article.intitule));
+            tr.appendChild(creerCellule(article.intitule || article.denomination));
             tr.appendChild(creerCellule(article.quantite));
             tr.appendChild(creerCellule(article.immat));
+            tr.appendChild(creerCellule(cachePrenomsMap[article.immat] || "-"));
 
             const tdAction = document.createElement("td");
             const btnSuppr = document.createElement("button");
@@ -895,10 +934,48 @@
         };
         lecteur.readAsText(fichier, "UTF-8");
     };
+       // Fonction appelée dès qu'on tape une référence fabricant ou Codial
+    window.autoRemplirCatalogue = function() {
+        const refSaisie = document.getElementById("catRef").value.trim().toUpperCase();
+        const codialSaisi = document.getElementById("catRefCodial").value.trim().toUpperCase();
+
+        if (!refSaisie && !codialSaisi) return;
+
+        // Recherche dans le cache du catalogue déjà chargé en mémoire
+        const articleExistant = cacheCatalogue.find(art => 
+            (refSaisie && (art.reference || "").trim().toUpperCase() === refSaisie) ||
+            (codialSaisi && (art.refCodial || "").trim().toUpperCase() === codialSaisi)
+        );
+
+        if (articleExistant) {
+            // Remplit uniquement l'autre référence si elle était vide pour ne pas gêner la frappe
+            if (!refSaisie && articleExistant.reference) {
+                document.getElementById("catRef").value = articleExistant.reference;
+            }
+            if (!codialSaisi && articleExistant.refCodial) {
+                document.getElementById("catRefCodial").value = articleExistant.refCodial;
+            }
+            document.getElementById("catIntitule").value = articleExistant.intitule || articleExistant.denomination || "";
+            document.getElementById("catMachine").value = articleExistant.machine || "";
+            document.getElementById("catMarque").value = articleExistant.marque || "";
+            document.getElementById("catFournisseur").value = articleExistant.fournisseur || "";
+        }
+    };
+
+    window.viderFormulaireCatalogue = function() {
+        document.getElementById("catRef").value = "";
+        document.getElementById("catRefCodial").value = "";
+        document.getElementById("catIntitule").value = "";
+        document.getElementById("catMachine").value = "";
+        document.getElementById("catMarque").value = "";
+        document.getElementById("catFournisseur").value = "";
+    };
+
     window.ajouterArticleCatalogue = async function() {
         const refFabricant = document.getElementById("catRef").value.trim().toUpperCase();
         const refCodial = document.getElementById("catRefCodial").value.trim().toUpperCase();
         const intitule = document.getElementById("catIntitule").value.trim();
+        const machine = document.getElementById("catMachine").value.trim();
         const marque = document.getElementById("catMarque").value.trim().toUpperCase();
         const fournisseur = document.getElementById("catFournisseur").value.trim();
 
@@ -909,19 +986,31 @@
             return;
         }
 
-        const docId = reference.replace(/\//g, "-");
+        const donneesArticle = {
+            reference,
+            refCodial,
+            intitule,
+            machine,
+            marque,
+            fournisseur
+        };
 
         try {
-            await setDoc(doc(db, "catalogue", docId), {
-                reference, refCodial, intitule, marque, fournisseur
-            }, { merge: true });
+            // Vérifie si l'article existe déjà dans Firebase (importé ou créé) pour mettre à jour le bon document
+            const articleExistant = cacheCatalogue.find(art => 
+                (art.reference || "").trim().toUpperCase() === reference ||
+                (refCodial && (art.refCodial || "").trim().toUpperCase() === refCodial)
+            );
 
-            alert("Article " + reference + " enregistré dans le catalogue !");
-            document.getElementById("catRef").value = "";
-            document.getElementById("catRefCodial").value = "";
-            document.getElementById("catIntitule").value = "";
-            document.getElementById("catMarque").value = "";
-            document.getElementById("catFournisseur").value = "";
+            if (articleExistant && articleExistant.id) {
+                await updateDoc(doc(db, "catalogue", articleExistant.id), donneesArticle);
+            } else {
+                const docId = reference.replace(/\//g, "-");
+                await setDoc(doc(db, "catalogue", docId), donneesArticle, { merge: true });
+            }
+
+            alert("Article " + reference + " enregistré / mis à jour dans le catalogue !");
+            viderFormulaireCatalogue();
             await chargerCatalogue();
         } catch (error) {
             console.error("Erreur ajout catalogue :", error);
@@ -983,9 +1072,9 @@
         lecteur.readAsText(fichier, "UTF-8");
     };
 
-    window.chargerCatalogue = async function() {
+        window.chargerCatalogue = async function() {
         const tbody = document.getElementById("listeCatalogue");
-        tbody.innerHTML = "<tr><td colspan='5'>Chargement du catalogue...</td></tr>";
+        tbody.innerHTML = "<tr><td colspan='7'>Chargement du catalogue...</td></tr>";
 
         try {
             const snapshot = await getDocs(collection(db, "catalogue"));
@@ -996,7 +1085,7 @@
             filtrerCatalogue();
         } catch (error) {
             console.error("Erreur catalogue :", error);
-            tbody.innerHTML = "<tr><td colspan='5' style='color:red;'>Erreur lors du chargement.</td></tr>";
+            tbody.innerHTML = "<tr><td colspan='7' style='color:red;'>Erreur lors du chargement.</td></tr>";
         }
     };
 
@@ -1009,23 +1098,65 @@
             return (art.reference || "").toLowerCase().includes(texte) ||
                    (art.refCodial || "").toLowerCase().includes(texte) ||
                    (art.intitule || "").toLowerCase().includes(texte) ||
+                   (art.machine || "").toLowerCase().includes(texte) ||
                    (art.marque || "").toLowerCase().includes(texte);
         });
 
         if (filtres.length === 0) {
-            tbody.innerHTML = "<tr><td colspan='5'>Aucun article trouvé dans le catalogue.</td></tr>";
+            tbody.innerHTML = "<tr><td colspan='7'>Aucun article trouvé dans le catalogue.</td></tr>";
             return;
         }
 
         filtres.forEach(art => {
             const tr = document.createElement("tr");
+            tr.style.cursor = "pointer";
+            tr.title = "Cliquer pour modifier cet article";
+            tr.onclick = () => {
+                document.getElementById("catRef").value = art.reference || "";
+                document.getElementById("catRefCodial").value = art.refCodial || "";
+                document.getElementById("catIntitule").value = art.intitule || "";
+                document.getElementById("catMachine").value = art.machine || "";
+                document.getElementById("catMarque").value = art.marque || "";
+                document.getElementById("catFournisseur").value = art.fournisseur || "";
+                document.getElementById("catalogue").scrollIntoView({ behavior: "smooth" });
+            };
+
             tr.appendChild(creerCellule(art.reference));
             tr.appendChild(creerCellule(art.refCodial));
             tr.appendChild(creerCellule(art.intitule));
+            tr.appendChild(creerCellule(art.machine));
             tr.appendChild(creerCellule(art.marque));
             tr.appendChild(creerCellule(art.fournisseur));
+
+            // Cellule Action avec bouton Supprimer
+            const tdAction = document.createElement("td");
+            tdAction.style.textAlign = "center";
+            const btnSuppr = document.createElement("button");
+            btnSuppr.textContent = "🗑️ Supprimer";
+            btnSuppr.className = "btn-delete";
+            btnSuppr.onclick = (e) => {
+                e.stopPropagation(); // Évite de remonter l'article dans le formulaire
+                supprimerArticleCatalogue(art.id, art.reference, art.intitule);
+            };
+            tdAction.appendChild(btnSuppr);
+            tr.appendChild(tdAction);
+
             tbody.appendChild(tr);
         });
+    };
+
+    window.supprimerArticleCatalogue = async function(id, reference, intitule) {
+        if (!confirm(`⚠️ Voulez-vous vraiment supprimer définitivement cet article du Catalogue Général ?\n\n• Réf : ${reference}\n• Désignation : ${intitule}`)) {
+            return;
+        }
+        try {
+            await deleteDoc(doc(db, "catalogue", id));
+            alert(`✅ Article ${reference} supprimé du catalogue.`);
+            await chargerCatalogue();
+        } catch (error) {
+            console.error("Erreur suppression article catalogue :", error);
+            alert("❌ Erreur lors de la suppression : " + error.message);
+        }
     };
 
     chargerVehicules();
@@ -1124,6 +1255,9 @@
                             </span>
                         </div>
                         <div style="display:flex; gap:8px;">
+                            <button onclick="exporterUnInventaireExcel('${inv.id}')" style="background:#217346; color:white; border:none; padding:6px 12px; border-radius:4px; cursor:pointer; font-weight:bold;">
+                                📊 Export Excel
+                            </button>
                             <button onclick="imprimerUnInventaire('${inv.id}')" style="background:#17a2b8; color:white; border:none; padding:6px 12px; border-radius:4px; cursor:pointer;">
                                 🖨️ PDF / Imprimer
                             </button>
@@ -1305,6 +1439,72 @@
             btnMaj.disabled = false;
             btnMaj.textContent = "🔄 Valider l'inventaire & Ajouter au Stock Global";
         }
+    };
+    window.exporterUnInventaireExcel = function(invId) {
+        const inv = tousLesInventaires.find(i => i.id === invId);
+        if (!inv) return;
+
+        const lignes = inv.lignes || inv.erreurs || [];
+        if (lignes.length === 0) {
+            alert("Aucune ligne enregistrée dans cet inventaire.");
+            return;
+        }
+
+        const techNom = cacheVehiculesMap[inv.immat] || "";
+        const dateClean = (inv.dateAffichage || "").replace(/[/: ]/g, "-");
+        const nomFichier = `Inventaire_${inv.immat}_${dateClean}.xls`;
+
+        let lignesHtml = "";
+        lignes.forEach(l => {
+            const ecart = Number(l.ecart || 0);
+            const signe = ecart > 0 ? "+" : "";
+            const couleurEcart = ecart < 0 ? "color:#d9534f;" : (ecart > 0 ? "color:#28a745;" : "");
+            lignesHtml += `
+                <tr>
+                    <td style="mso-number-format:'\\@';">${l.refCodial || ""}</td>
+                    <td style="mso-number-format:'\\@'; font-weight:bold;">${l.reference || ""}</td>
+                    <td>${l.fournisseur || ""}</td>
+                    <td>${l.denomination || l.intitule || ""}</td>
+                    <td style="text-align:center;">${Number(l.stockTheorique || 0)}</td>
+                    <td style="text-align:center; font-weight:bold;">${Number(l.stockReel || 0)}</td>
+                    <td style="text-align:center; font-weight:bold; ${couleurEcart}">${signe}${ecart}</td>
+                </tr>`;
+        });
+
+        const htmlExcel = `
+            <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://w3.org">
+            <head><meta charset="UTF-8"></head>
+            <body>
+                <table border="1">
+                    <tr>
+                        <td colspan="3" style="font-weight:bold; font-size:13pt; background:#004A99; color:#ffffff;">Inventaire Véhicule : ${inv.immat} ${techNom ? '(' + techNom + ')' : ''}</td>
+                        <td colspan="2" style="font-weight:bold;">Date : ${inv.dateAffichage}</td>
+                        <td colspan="2">Articles contrôlés : ${inv.nbArticlesComptes} | Écarts : ${inv.nbErreurs}</td>
+                    </tr>
+                    <tr><td colspan="7"></td></tr>
+                    <tr style="background:#004A99; color:#ffffff; font-weight:bold;">
+                        <th>Réf. Codial</th>
+                        <th>Réf. Fournisseur</th>
+                        <th>Fournisseur</th>
+                        <th>Dénomination</th>
+                        <th>Stock Théorique</th>
+                        <th>Stock Réel</th>
+                        <th>Écart</th>
+                    </tr>
+                    ${lignesHtml}
+                </table>
+            </body>
+            </html>`;
+
+        const blob = new Blob(["\uFEFF" + htmlExcel], { type: "application/vnd.ms-excel;charset=utf-8;" });
+        const url = URL.createObjectURL(blob);
+        const lien = document.createElement("a");
+        lien.href = url;
+        lien.download = nomFichier;
+        document.body.appendChild(lien);
+        lien.click();
+        document.body.removeChild(lien);
+        URL.revokeObjectURL(url);
     };
 
     function imprimerUnInventaire(invId) {

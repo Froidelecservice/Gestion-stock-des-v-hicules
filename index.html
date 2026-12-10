@@ -1162,10 +1162,28 @@
     chargerVehicules();
     chargerStocks();
 
-    /* =========================================================================
+     /* =========================================================================
        1. CONSULTATION DES INVENTAIRES & CONSOLIDATION VERS AERIS / FCM / FES
     ========================================================================= */
     let tousLesInventaires = [];
+
+    function majSelectVehiculesAValider() {
+        const select = document.getElementById("filtreImmatInv");
+        const valeurActuelle = select.value;
+        const aValider = tousLesInventaires.filter(inv => inv.cloture !== true);
+        const immatsSet = new Set(aValider.map(inv => inv.immat).filter(Boolean));
+
+        select.innerHTML = `<option value="TOUS">Tous les véhicules à valider (${aValider.length})</option>`;
+        Array.from(immatsSet).sort().forEach(immat => {
+            const techNom = cacheVehiculesMap[immat] ? ` — ${cacheVehiculesMap[immat]}` : "";
+            const nb = aValider.filter(inv => inv.immat === immat).length;
+            select.innerHTML += `<option value="${immat}">${immat}${techNom} (${nb})</option>`;
+        });
+
+        select.value = (valeurActuelle === "TOUS" || immatsSet.has(valeurActuelle))
+            ? valeurActuelle
+            : "TOUS";
+    }
 
     async function ouvrirHistoriqueInventaires() {
         const modal = document.getElementById("modalHistoriqueInv");
@@ -1177,23 +1195,14 @@
         try {
             const snapshot = await getDocs(collection(db, "inventaires"));
             tousLesInventaires = [];
-            const immatsSet = new Set();
 
             snapshot.forEach(docSnap => {
-                const data = docSnap.data();
-                tousLesInventaires.push({ id: docSnap.id, ...data });
-                if (data.immat) immatsSet.add(data.immat);
+                tousLesInventaires.push({ id: docSnap.id, ...docSnap.data() });
             });
 
             tousLesInventaires.sort((a, b) => new Date(b.date) - new Date(a.date));
 
-            const select = document.getElementById("filtreImmatInv");
-            select.innerHTML = `<option value="TOUS">Tous les véhicules (${tousLesInventaires.length})</option>`;
-            Array.from(immatsSet).sort().forEach(immat => {
-                const techNom = cacheVehiculesMap[immat] ? ` — ${cacheVehiculesMap[immat]}` : "";
-                select.innerHTML += `<option value="${immat}">${immat}${techNom}</option>`;
-            });
-
+            majSelectVehiculesAValider();
             filtrerAffichageInventaires();
 
         } catch (error) {
@@ -1203,51 +1212,42 @@
     }
 
     window.filtrerAffichageInventaires = function() {
+        majSelectVehiculesAValider();
+
         const filtreImmat = document.getElementById("filtreImmatInv").value;
         const conteneur = document.getElementById("contenuHistoriqueInv");
         const zoneAction = document.getElementById("zoneActionMajVehicule");
         const btnMaj = document.getElementById("btnMajStockVehiculeSelect");
 
-        const listeFiltree = filtreImmat === "TOUS" 
-            ? tousLesInventaires 
-            : tousLesInventaires.filter(inv => inv.immat === filtreImmat);
+        const inventairesAValider = tousLesInventaires.filter(inv => inv.cloture !== true);
+        const listeFiltree = filtreImmat === "TOUS"
+            ? inventairesAValider
+            : inventairesAValider.filter(inv => inv.immat === filtreImmat);
 
         if (filtreImmat !== "TOUS" && listeFiltree.length > 0) {
             const dernierInv = listeFiltree[0];
             zoneAction.style.display = "block";
-            if (dernierInv.cloture) {
-                btnMaj.disabled = true;
-                btnMaj.style.background = "#6c757d";
-                const infoEntite = dernierInv.entiteAffectee ? ` → Intégré à ${dernierInv.entiteAffectee} (${dernierInv.anneeAffectee || ""})` : "";
-                btnMaj.textContent = `✅ Déjà validé (${dernierInv.dateAffichage})${infoEntite}`;
-            } else {
-                btnMaj.disabled = false;
-                btnMaj.style.background = "#28a745";
-                btnMaj.textContent = `🔄 Valider l'inventaire (${dernierInv.dateAffichage}) & Ajouter au Stock Global`;
-            }
+            btnMaj.disabled = false;
+            btnMaj.style.background = "#28a745";
+            btnMaj.textContent = `🔄 Valider l'inventaire (${dernierInv.dateAffichage}) & Ajouter au Stock Global`;
         } else {
             zoneAction.style.display = "none";
         }
 
         if (listeFiltree.length === 0) {
-            conteneur.innerHTML = "<p>Aucun inventaire trouvé.</p>";
+            conteneur.innerHTML = "<p>✅ Aucun inventaire en attente de validation.</p>";
             return;
         }
 
         let html = "";
         listeFiltree.forEach(inv => {
             const techNom = cacheVehiculesMap[inv.immat] ? ` (${cacheVehiculesMap[inv.immat]})` : "";
-            const badgeEntite = inv.entiteAffectee 
-                ? `<span class="badge-entite" style="margin-left:8px;">🏢 Stock global ${inv.entiteAffectee} ${inv.anneeAffectee || ''}</span>` 
-                : '';
 
             html += `
                 <div style="border:1px solid #ccc; border-radius:6px; padding:15px; margin-bottom:15px; background:#fdfdfd;">
                     <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
                         <div>
                             <strong style="font-size:16px;">🚚 Véhicule : ${inv.immat}${techNom}</strong> — 📅 ${inv.dateAffichage}
-                            ${inv.cloture ? `<span style="background:#d4edda; color:#155724; padding:2px 8px; border-radius:4px; font-size:12px; margin-left:8px; font-weight:bold;">✅ Validé & Reporté</span>` : ''}
-                            ${badgeEntite}
                             <br>
                             <span>Articles contrôlés : <strong>${inv.nbArticlesComptes}</strong> | </span>
                             <span style="color:${inv.nbErreurs > 0 ? '#d9534f' : '#28a745'}; font-weight:bold;">
@@ -1322,11 +1322,12 @@
         const inventairesVehicule = tousLesInventaires.filter(inv => inv.immat === immatChoisie);
         if (inventairesVehicule.length === 0) return;
 
-        const dernierInv = inventairesVehicule[0];
-        if (dernierInv.cloture) {
-            alert("Ce dernier inventaire a déjà été validé et consolidé.");
-            return;
-        }
+       const dernierInv = inventairesVehicule.find(inv => inv.cloture !== true);
+if (!dernierInv) {
+    alert("Aucun inventaire en attente de validation pour ce véhicule.");
+    return;
+}
+
 
         const docGlobalId = `${entiteChoisie}_${anneeChoisie}`;
         const nomStockGlobal = `Stock global ${entiteChoisie} ${anneeChoisie}`;
@@ -1371,37 +1372,60 @@
             if (!dataGlobal.articles) dataGlobal.articles = {};
             if (!dataGlobal.vehiculesIntegres) dataGlobal.vehiculesIntegres = [];
 
-            const batch = writeBatch(db);
-            let nbModifies = 0;
+const batch = writeBatch(db);
+let nbModifies = 0;
 
-            if (dernierInv.lignes) {
-                dernierInv.lignes.forEach(ligne => {
-                    const stockReel = Number(ligne.stockReel) || 0;
+if (dernierInv.lignes) {
+    for (const ligne of dernierInv.lignes) {
+        const stockReel = Number(ligne.stockReel) || 0;
 
-                    if (ligne.firebaseId) {
-                        batch.update(doc(db, "stocks", ligne.firebaseId), {
-                            debut: stockReel,
-                            entrees: 0,
-                            sorties: 0,
-                            quantite: stockReel
-                        });
-                        nbModifies++;
-                    }
+        if (ligne.firebaseId) {
+            const stockRef = doc(db, "stocks", ligne.firebaseId);
+            const stockSnap = await getDoc(stockRef);
 
-                    const refCle = (ligne.reference || ligne.refCodial || "SANS_REF").trim().toUpperCase().replace(/[.#$/[\]]/g, "_");
-                    
-                    if (!dataGlobal.articles[refCle]) {
-                        dataGlobal.articles[refCle] = {
-                            reference: ligne.reference || "",
-                            refCodial: ligne.refCodial || "",
-                            fournisseur: ligne.fournisseur || "",
-                            denomination: ligne.denomination || ligne.intitule || "",
-                            quantiteTotale: 0
-                        };
-                    }
-                    dataGlobal.articles[refCle].quantiteTotale = Number(dataGlobal.articles[refCle].quantiteTotale || 0) + stockReel;
+            if (stockSnap.exists()) {
+                batch.update(stockRef, {
+                    debut: stockReel,
+                    entrees: 0,
+                    sorties: 0,
+                    quantite: stockReel
                 });
+            } else {
+                batch.set(stockRef, {
+                    immat: immatChoisie,
+                    technicien: cacheVehiculesMap[immatChoisie] || "",
+                    reference: ligne.reference || "",
+                    refCodial: ligne.refCodial || "",
+                    fournisseur: ligne.fournisseur || "",
+                    denomination: ligne.denomination || ligne.intitule || "",
+                    debut: stockReel,
+                    entrees: 0,
+                    sorties: 0,
+                    quantite: stockReel
+                }, { merge: true });
             }
+            nbModifies++;
+        }
+
+        const refCle = (ligne.reference || ligne.refCodial || "SANS_REF")
+            .trim()
+            .toUpperCase()
+            .replace(/[.#$/[\]]/g, "_");
+
+        if (!dataGlobal.articles[refCle]) {
+            dataGlobal.articles[refCle] = {
+                reference: ligne.reference || "",
+                refCodial: ligne.refCodial || "",
+                fournisseur: ligne.fournisseur || "",
+                denomination: ligne.denomination || ligne.intitule || "",
+                quantiteTotale: 0
+            };
+        }
+        dataGlobal.articles[refCle].quantiteTotale =
+            Number(dataGlobal.articles[refCle].quantiteTotale || 0) + stockReel;
+    }
+}
+
 
             dataGlobal.vehiculesIntegres.push({
                 immat: immatChoisie,

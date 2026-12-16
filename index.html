@@ -160,7 +160,7 @@
 <body>
 
 <header>
-    GESTION DES STOCKS - CHEF DE BUREAU v1.4
+    GESTION DES STOCKS - CHEF DE BUREAU v 2.0
 </header>
 
 <div class="container">
@@ -383,8 +383,9 @@
             <div id="zoneActionMajVehicule" style="display:none; margin-top:15px; padding-top:15px; border-top:1px dashed #ccc;">
                 <div style="display:flex; flex-wrap:wrap; gap:12px; align-items:flex-end;">
                     <div>
-                        <label for="selectEntiteConsolidation" style="font-size:13px; display:block; margin-bottom:4px;">🏢 Affecter ce technicien à l'entité :</label>
-                        <select id="selectEntiteConsolidation" style="width:auto; margin:0; padding:8px; font-size:14px; font-weight:bold; border:2px solid #004A99;">
+                        <label for="selectEntiteConsolidation" style="font-size:13px; display:block; margin-bottom:4px; color:#d9534f;"><strong>🏢 Affecter ce technicien à l'entité (OBLIGATOIRE) :</strong></label>
+                        <select id="selectEntiteConsolidation" style="width:auto; margin:0; padding:8px; font-size:14px; font-weight:bold; border:2px solid #d9534f; background:#fff8f8;">
+                            <option value="">-- Sélectionner une société --</option>
                             <option value="AERIS">AERIS</option>
                             <option value="FCM">FCM (Froid Climatisation Meglorienne)</option>
                             <option value="FES">FES (Froid Elec Service)</option>
@@ -471,6 +472,39 @@
             </div>
             <div style="flex:1; min-width:200px;">
                 <input type="text" id="searchArticleGlobal" oninput="filtrerTableauStockGlobal()" placeholder="Filtrer un article dans ce stock global..." style="margin:0; padding:8px; font-size:14px;">
+            </div>
+        </div>
+        <!-- OUTIL DE BASCULE D'UN INVENTAIRE D'UNE SOCIÉTÉ VERS UNE AUTRE -->
+        <div style="margin-top:15px; background:#fff8e6; padding:15px; border-radius:6px; border:2px solid #e67e22;">
+            <h3 style="margin:0 0 8px 0; color:#b35900; font-size:16px;">🔄 Corriger une erreur d'affectation : Basculer un inventaire vers une autre société</h3>
+            <p style="font-size:13px; color:#555; margin-bottom:10px;">
+                Sélectionnez un inventaire déjà validé pour retirer ses articles de son entité actuelle et les transférer vers la bonne société (AERIS, FCM ou FES).
+            </p>
+            <div style="display:flex; flex-wrap:wrap; gap:10px; align-items:flex-end;">
+                <div style="flex:2; min-width:260px;">
+                    <label for="selectInvABasculer" style="font-size:13px; display:block; margin-bottom:4px;"><strong>1. Inventaire validé à déplacer :</strong></label>
+                    <select id="selectInvABasculer" style="width:100%; margin:0; padding:8px; font-size:14px;">
+                        <option value="">Chargement des inventaires validés...</option>
+                    </select>
+                </div>
+                <div style="flex:1; min-width:200px;">
+                    <label for="selectEntiteDestinationBascule" style="font-size:13px; display:block; margin-bottom:4px;"><strong>2. Nouvelle société cible :</strong></label>
+                    <select id="selectEntiteDestinationBascule" style="width:100%; margin:0; padding:8px; font-size:14px; font-weight:bold; border:2px solid #004A99;">
+                        <option value="">-- Choisir la destination --</option>
+                        <option value="AERIS">AERIS</option>
+                        <option value="FCM">FCM (Froid Climatisation Meglorienne)</option>
+                        <option value="FES">FES (Froid Elec Service)</option>
+                    </select>
+                </div>
+                <div>
+                    <label for="inputAnneeDestinationBascule" style="font-size:13px; display:block; margin-bottom:4px;"><strong>3. Année :</strong></label>
+                    <input type="number" id="inputAnneeDestinationBascule" min="2024" max="2050" style="width:95px; margin:0; padding:8px; font-size:14px; font-weight:bold; text-align:center;">
+                </div>
+                <div>
+                    <button onclick="basculerInventaireEntreSocietes()" style="background:#e67e22; color:white; border:none; padding:9px 16px; border-radius:4px; font-weight:bold; cursor:pointer; font-size:14px;">
+                        🔄 Effectuer la bascule
+                    </button>
+                </div>
             </div>
         </div>
 
@@ -1191,6 +1225,7 @@
         modal.style.display = "block";
         conteneur.innerHTML = "<p>⏳ Chargement des inventaires depuis Firebase...</p>";
         document.getElementById("inputAnneeConsolidation").value = new Date().getFullYear();
+        document.getElementById("selectEntiteConsolidation").value = ""; // Force le choix
 
         try {
             const snapshot = await getDocs(collection(db, "inventaires"));
@@ -1314,20 +1349,24 @@
         const anneeChoisie = document.getElementById("inputAnneeConsolidation").value.trim();
 
         if (!immatChoisie || immatChoisie === "TOUS") return;
-        if (!entiteChoisie || !anneeChoisie) {
-            alert("Veuillez choisir une entité (AERIS, FCM ou FES) et une année valide.");
+        if (!entiteChoisie) {
+            alert("⚠️ ATTENTION : Vous n'avez pas sélectionné de société !\n\nVeuillez choisir obligatoirement entre AERIS, FCM ou FES dans la liste déroulante avant de valider.");
+            document.getElementById("selectEntiteConsolidation").focus();
+            return;
+        }
+        if (!anneeChoisie) {
+            alert("Veuillez saisir une année valide.");
             return;
         }
 
         const inventairesVehicule = tousLesInventaires.filter(inv => inv.immat === immatChoisie);
         if (inventairesVehicule.length === 0) return;
 
-       const dernierInv = inventairesVehicule.find(inv => inv.cloture !== true);
-if (!dernierInv) {
-    alert("Aucun inventaire en attente de validation pour ce véhicule.");
-    return;
-}
-
+        const dernierInv = inventairesVehicule.find(inv => inv.cloture !== true);
+        if (!dernierInv) {
+            alert("Aucun inventaire en attente de validation pour ce véhicule.");
+            return;
+        }
 
         const docGlobalId = `${entiteChoisie}_${anneeChoisie}`;
         const nomStockGlobal = `Stock global ${entiteChoisie} ${anneeChoisie}`;
@@ -1343,15 +1382,12 @@ if (!dernierInv) {
 
             const techNom = cacheVehiculesMap[immatChoisie] ? ` (${cacheVehiculesMap[immatChoisie]})` : "";
             const msg = 
-                `⚠️ VALIDATION INVENTAIRE & CONSOLIDATION SOCIÉTÉ\n\n` +
+                `🛑 VÉRIFICATION OBLIGATOIRE DE LA SOCIÉTÉ\n\n` +
+                `Vous allez affecter cet inventaire à la société :\n` +
+                `👉 ${NOMS_ENTITES[entiteChoisie]} (${entiteChoisie}) - Année ${anneeChoisie}\n\n` +
                 `• Véhicule / Technicien : ${immatChoisie}${techNom}\n` +
-                `• Inventaire du : ${dernierInv.dateAffichage} (${dernierInv.nbArticlesComptes} articles)\n` +
-                `• Entité d'affectation : ${NOMS_ENTITES[entiteChoisie]}\n` +
-                `• Base cible : "${nomStockGlobal}"\n\n` +
-                `Cette action va :\n` +
-                `1. Remettre à jour le stock début du véhicule ${immatChoisie}\n` +
-                `2. Additionner les quantités comptées au "${nomStockGlobal}"\n\n` +
-                `Confirmez-vous cette validation ?`;
+                `• Inventaire du : ${dernierInv.dateAffichage} (${dernierInv.nbArticlesComptes} articles)\n\n` +
+                `Confirmez-vous que "${entiteChoisie}" est bien la bonne société pour ce technicien ?`;
 
             if (!confirm(msg)) return;
 
@@ -1372,60 +1408,81 @@ if (!dernierInv) {
             if (!dataGlobal.articles) dataGlobal.articles = {};
             if (!dataGlobal.vehiculesIntegres) dataGlobal.vehiculesIntegres = [];
 
-const batch = writeBatch(db);
-let nbModifies = 0;
+            const batch = writeBatch(db);
+            let nbModifies = 0;
 
-if (dernierInv.lignes) {
-    for (const ligne of dernierInv.lignes) {
-        const stockReel = Number(ligne.stockReel) || 0;
+            // On charge le stock actuel complet de ce véhicule pour retrouver les articles même sans firebaseId
+            const snapStockVehicule = await getDocs(
+                query(collection(db, "stocks"), where("immat", "==", immatChoisie))
+            );
+            const docsStockVehicule = [];
+            snapStockVehicule.forEach(d => {
+                docsStockVehicule.push({ id: d.id, ref: d.ref, ...d.data() });
+            });
 
-        if (ligne.firebaseId) {
-            const stockRef = doc(db, "stocks", ligne.firebaseId);
-            const stockSnap = await getDoc(stockRef);
+            if (dernierInv.lignes) {
+                for (const ligne of dernierInv.lignes) {
+                    const stockReel = Number(ligne.stockReel) || 0;
+                    const refLigne = (ligne.reference || "").trim().toUpperCase();
+                    const codialLigne = (ligne.refCodial || "").trim().toUpperCase();
+                    const nomArticle = ligne.denomination || ligne.intitule || "";
 
-            if (stockSnap.exists()) {
-                batch.update(stockRef, {
-                    debut: stockReel,
-                    entrees: 0,
-                    sorties: 0,
-                    quantite: stockReel
-                });
-            } else {
-                batch.set(stockRef, {
-                    immat: immatChoisie,
-                    technicien: cacheVehiculesMap[immatChoisie] || "",
-                    reference: ligne.reference || "",
-                    refCodial: ligne.refCodial || "",
-                    fournisseur: ligne.fournisseur || "",
-                    denomination: ligne.denomination || ligne.intitule || "",
-                    debut: stockReel,
-                    entrees: 0,
-                    sorties: 0,
-                    quantite: stockReel
-                }, { merge: true });
+                    // 1. Recherche du document dans le véhicule (par ID Firebase, sinon par Référence ou Codial)
+                    let docCible = null;
+                    if (ligne.firebaseId) {
+                        docCible = docsStockVehicule.find(d => d.id === ligne.firebaseId);
+                    }
+                    if (!docCible && refLigne) {
+                        docCible = docsStockVehicule.find(d => (d.reference || "").trim().toUpperCase() === refLigne);
+                    }
+                    if (!docCible && codialLigne) {
+                        docCible = docsStockVehicule.find(d => (d.refCodial || "").trim().toUpperCase() === codialLigne);
+                    }
+
+                    // 2. Mise à jour ou création avec placement strict dans "debut" (Stock initial) et entrées/sorties à 0
+                    if (docCible) {
+                        batch.update(docCible.ref, {
+                            debut: stockReel,
+                            entrees: 0,
+                            sorties: 0,
+                            quantite: stockReel
+                        });
+                    } else {
+                        const nouveauDocRef = doc(collection(db, "stocks"));
+                        batch.set(nouveauDocRef, {
+                            immat: immatChoisie,
+                            technicien: cacheVehiculesMap[immatChoisie] || "",
+                            reference: refLigne || codialLigne,
+                            refCodial: codialLigne,
+                            fournisseur: ligne.fournisseur || "",
+                            intitule: nomArticle,
+                            denomination: nomArticle,
+                            debut: stockReel,
+                            entrees: 0,
+                            sorties: 0,
+                            quantite: stockReel,
+                            minimum: 0
+                        });
+                    }
+                    nbModifies++;
+
+                    // 3. Consolidation dans le Stock Global de l'entité
+                    const refCle = (refLigne || codialLigne || "SANS_REF")
+                        .replace(/[.#$/[\]]/g, "_");
+
+                    if (!dataGlobal.articles[refCle]) {
+                        dataGlobal.articles[refCle] = {
+                            reference: refLigne,
+                            refCodial: codialLigne,
+                            fournisseur: ligne.fournisseur || "",
+                            denomination: nomArticle,
+                            quantiteTotale: 0
+                        };
+                    }
+                    dataGlobal.articles[refCle].quantiteTotale =
+                        Number(dataGlobal.articles[refCle].quantiteTotale || 0) + stockReel;
+                }
             }
-            nbModifies++;
-        }
-
-        const refCle = (ligne.reference || ligne.refCodial || "SANS_REF")
-            .trim()
-            .toUpperCase()
-            .replace(/[.#$/[\]]/g, "_");
-
-        if (!dataGlobal.articles[refCle]) {
-            dataGlobal.articles[refCle] = {
-                reference: ligne.reference || "",
-                refCodial: ligne.refCodial || "",
-                fournisseur: ligne.fournisseur || "",
-                denomination: ligne.denomination || ligne.intitule || "",
-                quantiteTotale: 0
-            };
-        }
-        dataGlobal.articles[refCle].quantiteTotale =
-            Number(dataGlobal.articles[refCle].quantiteTotale || 0) + stockReel;
-    }
-}
-
 
             dataGlobal.vehiculesIntegres.push({
                 immat: immatChoisie,
@@ -1581,58 +1638,217 @@ if (dernierInv.lignes) {
     let stockGlobalCourant = null;
     let toutesLesArchivesGlobales = [];
 
-    window.ouvrirStocksGlobaux = async function() {
+      window.ouvrirStocksGlobaux = async function() {
         const modal = document.getElementById("modalStocksGlobaux");
         modal.style.display = "block";
-        document.getElementById("inputAnneeGlobale").value = new Date().getFullYear();
+        const anneeCourante = new Date().getFullYear();
+        document.getElementById("inputAnneeGlobale").value = anneeCourante;
+        document.getElementById("inputAnneeDestinationBascule").value = anneeCourante;
+        await chargerInventairesPourBascule();
         await chargerRepertoireArchives();
         await chargerVueStockGlobal();
     };
 
-    window.chargerRepertoireArchives = async function() {
-        const tbody = document.getElementById("tbodyRepertoireArchives");
-        tbody.innerHTML = `<tr><td colspan="6" style="padding:10px; text-align:center;">⏳ Chargement des archives...</td></tr>`;
+    window.chargerInventairesPourBascule = async function() {
+        const select = document.getElementById("selectInvABasculer");
+        select.innerHTML = `<option value="">⏳ Chargement...</option>`;
 
         try {
-            const snap = await getDocs(collection(db, "stocks_globaux"));
-            toutesLesArchivesGlobales = [];
+            const snap = await getDocs(collection(db, "inventaires"));
+            const invClotures = [];
             snap.forEach(d => {
-                toutesLesArchivesGlobales.push({ id: d.id, ...d.data() });
+                const data = d.data();
+                if (data.cloture === true && data.entiteAffectee) {
+                    invClotures.push({ id: d.id, ...data });
+                }
             });
 
-            toutesLesArchivesGlobales.sort((a, b) => (b.annee || "").localeCompare(a.annee || "") || (a.entite || "").localeCompare(b.entite || ""));
+            invClotures.sort((a, b) => new Date(b.date) - new Date(a.date));
 
-            if (toutesLesArchivesGlobales.length === 0) {
-                tbody.innerHTML = `<tr><td colspan="6" style="padding:10px; text-align:center;">Aucun stock global consolidé pour le moment.</td></tr>`;
+            if (invClotures.length === 0) {
+                select.innerHTML = `<option value="">Aucun inventaire validé disponible</option>`;
                 return;
             }
 
-            tbody.innerHTML = "";
-            toutesLesArchivesGlobales.forEach(arch => {
-                const tr = document.createElement("tr");
-                const badgeStatut = arch.archive 
-                    ? `<span style="background:#d4edda; color:#155724; padding:3px 8px; border-radius:4px; font-weight:bold;">🔒 Archivé</span>`
-                    : `<span style="background:#fff3cd; color:#856404; padding:3px 8px; border-radius:4px; font-weight:bold;">📝 En cours</span>`;
-
-                tr.innerHTML = `
-                    <td style="padding:8px; font-weight:bold;">${arch.nom || `Stock global ${arch.entite} ${arch.annee}`}</td>
-                    <td style="padding:8px;">${arch.entite}</td>
-                    <td style="padding:8px;">${arch.annee}</td>
-                    <td style="padding:8px;">${badgeStatut}</td>
-                    <td style="padding:8px;">${arch.dateArchivage || "-"}</td>
-                    <td style="padding:8px; text-align:center;">
-                        <button onclick="selectionnerArchiveDepuisRepertoire('${arch.entite}', '${arch.annee}')" style="background:#004A99; color:white; border:none; padding:4px 8px; border-radius:4px; cursor:pointer; margin-right:4px;">👁️ Ouvrir</button>
-                        <button onclick="exporterStockGlobalExcel('${arch.id}')" style="background:#217346; color:white; border:none; padding:4px 8px; border-radius:4px; cursor:pointer; margin-right:4px;">📊 Excel</button>
-                        <button onclick="exporterStockGlobalPDF('${arch.id}')" style="background:#d9534f; color:white; border:none; padding:4px 8px; border-radius:4px; cursor:pointer;">📄 PDF</button>
-                    </td>
-                `;
-                tbody.appendChild(tr);
+            select.innerHTML = `<option value="">-- Choisir l'inventaire à transférer --</option>`;
+            invClotures.forEach(inv => {
+                const techNom = cacheVehiculesMap[inv.immat] ? ` (${cacheVehiculesMap[inv.immat]})` : "";
+                const anneeAff = inv.anneeAffectee || new Date(inv.date).getFullYear();
+                const opt = document.createElement("option");
+                opt.value = inv.id;
+                opt.textContent = `${inv.immat}${techNom} — Inv. du ${inv.dateAffichage} [Actuellement chez : ${inv.entiteAffectee} ${anneeAff}]`;
+                select.appendChild(opt);
             });
         } catch (error) {
-            console.error("Erreur répertoire archives :", error);
-            tbody.innerHTML = `<tr><td colspan="6" style="color:red; padding:10px;">Erreur de chargement.</td></tr>`;
+            console.error("Erreur chargement inventaires pour bascule :", error);
+            select.innerHTML = `<option value="">Erreur de chargement</option>`;
         }
     };
+
+    window.basculerInventaireEntreSocietes = async function() {
+        const invId = document.getElementById("selectInvABasculer").value;
+        const nouvelleEntite = document.getElementById("selectEntiteDestinationBascule").value;
+        const nouvelleAnnee = document.getElementById("inputAnneeDestinationBascule").value.trim();
+
+        if (!invId) {
+            alert("Veuillez sélectionner l'inventaire validé que vous souhaitez basculer.");
+            return;
+        }
+        if (!nouvelleEntite) {
+            alert("Veuillez sélectionner la société de destination (AERIS, FCM ou FES).");
+            return;
+        }
+        if (!nouvelleAnnee) {
+            alert("Veuillez saisir une année valide.");
+            return;
+        }
+
+        try {
+            const invRef = doc(db, "inventaires", invId);
+            const invSnap = await getDoc(invRef);
+            if (!invSnap.exists()) {
+                alert("Inventaire introuvable dans la base.");
+                return;
+            }
+
+            const inv = invSnap.data();
+            const ancienneEntite = inv.entiteAffectee;
+            const ancienneAnnee = inv.anneeAffectee || String(new Date().getFullYear());
+
+            if (ancienneEntite === nouvelleEntite && ancienneAnnee === nouvelleAnnee) {
+                alert(`Cet inventaire est déjà affecté à ${nouvelleEntite} (${nouvelleAnnee}). Choisissez une autre société ou une autre année.`);
+                return;
+            }
+
+            const docSourceId = `${ancienneEntite}_${ancienneAnnee}`;
+            const docDestId = `${nouvelleEntite}_${nouvelleAnnee}`;
+
+            const sourceRef = doc(db, "stocks_globaux", docSourceId);
+            const destRef = doc(db, "stocks_globaux", docDestId);
+
+            const [sourceSnap, destSnap] = await Promise.all([
+                getDoc(sourceRef),
+                getDoc(destRef)
+            ]);
+
+            if (sourceSnap.exists() && sourceSnap.data().archive === true) {
+                alert(`🔒 ACTION BLOQUÉE !\n\nLe stock global source "${sourceSnap.data().nom}" est actuellement ARCHIVÉ.\nDéverrouillez-le d'abord dans la liste ci-dessous avant de retirer cet inventaire.`);
+                return;
+            }
+            if (destSnap.exists() && destSnap.data().archive === true) {
+                alert(`🔒 ACTION BLOQUÉE !\n\nLe stock global de destination "${destSnap.data().nom}" est actuellement ARCHIVÉ.\nDéverrouillez-le d'abord avant d'y ajouter cet inventaire.`);
+                return;
+            }
+
+            const techNom = cacheVehiculesMap[inv.immat] ? ` (${cacheVehiculesMap[inv.immat]})` : "";
+            const confirmMsg =
+                `🔄 CONFIRMATION DE BASCULE INTER-SOCIÉTÉS\n\n` +
+                `• Véhicule / Technicien : ${inv.immat}${techNom}\n` +
+                `• Inventaire du : ${inv.dateAffichage} (${inv.nbArticlesComptes} articles)\n\n` +
+                `➖ RETIRER DE : ${NOMS_ENTITES[ancienneEntite] || ancienneEntite} (${ancienneAnnee})\n` +
+                `➕ AJOUTER À : ${NOMS_ENTITES[nouvelleEntite] || nouvelleEntite} (${nouvelleAnnee})\n\n` +
+                `Note : Le stock actuel du véhicule ${inv.immat} ne sera pas modifié.\n` +
+                `Confirmez-vous ce transfert ?`;
+
+            if (!confirm(confirmMsg)) return;
+
+            const batch = writeBatch(db);
+            const lignes = inv.lignes || [];
+
+            if (sourceSnap.exists()) {
+                const dataSource = sourceSnap.data();
+                if (!dataSource.articles) dataSource.articles = {};
+                if (!dataSource.vehiculesIntegres) dataSource.vehiculesIntegres = [];
+
+                lignes.forEach(ligne => {
+                    const stockReel = Number(ligne.stockReel) || 0;
+                    const refCle = (ligne.reference || ligne.refCodial || "SANS_REF")
+                        .trim()
+                        .toUpperCase()
+                        .replace(/[.#$/[\]]/g, "_");
+
+                    if (dataSource.articles[refCle]) {
+                        const nouvelleQte = Number(dataSource.articles[refCle].quantiteTotale || 0) - stockReel;
+                        if (nouvelleQte <= 0) {
+                            delete dataSource.articles[refCle];
+                        } else {
+                            dataSource.articles[refCle].quantiteTotale = nouvelleQte;
+                        }
+                    }
+                });
+
+                dataSource.vehiculesIntegres = dataSource.vehiculesIntegres.filter(v => v.inventaireId !== invId);
+                dataSource.derniereMaj = new Date().toLocaleString('fr-FR');
+                batch.set(sourceRef, dataSource);
+            }
+
+            let dataDest = destSnap.exists() ? destSnap.data() : {
+                nom: `Stock global ${nouvelleEntite} ${nouvelleAnnee}`,
+                entite: nouvelleEntite,
+                annee: nouvelleAnnee,
+                archive: false,
+                dateArchivage: null,
+                vehiculesIntegres: [],
+                articles: {}
+            };
+
+            if (!dataDest.articles) dataDest.articles = {};
+            if (!dataDest.vehiculesIntegres) dataDest.vehiculesIntegres = [];
+
+            lignes.forEach(ligne => {
+                const stockReel = Number(ligne.stockReel) || 0;
+                const refCle = (ligne.reference || ligne.refCodial || "SANS_REF")
+                    .trim()
+                    .toUpperCase()
+                    .replace(/[.#$/[\]]/g, "_");
+
+                if (!dataDest.articles[refCle]) {
+                    dataDest.articles[refCle] = {
+                        reference: ligne.reference || "",
+                        refCodial: ligne.refCodial || "",
+                        fournisseur: ligne.fournisseur || "",
+                        denomination: ligne.denomination || ligne.intitule || "",
+                        quantiteTotale: 0
+                    };
+                }
+                dataDest.articles[refCle].quantiteTotale =
+                    Number(dataDest.articles[refCle].quantiteTotale || 0) + stockReel;
+            });
+
+            dataDest.vehiculesIntegres.push({
+                immat: inv.immat,
+                technicien: cacheVehiculesMap[inv.immat] || "",
+                inventaireId: invId,
+                dateInventaire: inv.dateAffichage,
+                dateIntegration: new Date().toLocaleString('fr-FR') + ` (Transféré depuis ${ancienneEntite})`
+            });
+            dataDest.derniereMaj = new Date().toLocaleString('fr-FR');
+            batch.set(destRef, dataDest);
+
+            batch.update(invRef, {
+                entiteAffectee: nouvelleEntite,
+                anneeAffectee: nouvelleAnnee,
+                dateBascule: new Date().toLocaleString('fr-FR')
+            });
+
+            await batch.commit();
+
+            document.getElementById("selectEntiteGlobale").value = nouvelleEntite;
+            document.getElementById("inputAnneeGlobale").value = nouvelleAnnee;
+            document.getElementById("selectEntiteDestinationBascule").value = "";
+
+            await chargerInventairesPourBascule();
+            await chargerRepertoireArchives();
+            await chargerVueStockGlobal();
+
+            alert(`✅ Bascule effectuée avec succès !\n\nL'inventaire de ${inv.immat} a été retiré de ${ancienneEntite} et ajouté à ${nouvelleEntite} (${nouvelleAnnee}).`);
+
+        } catch (error) {
+            console.error("Erreur lors de la bascule :", error);
+            alert("❌ Erreur lors du transfert entre sociétés : " + error.message);
+        }
+    };
+
 
     window.selectionnerArchiveDepuisRepertoire = async function(entite, annee) {
         document.getElementById("selectEntiteGlobale").value = entite;
